@@ -163,6 +163,34 @@ describe('protected solo runs', () => {
     await vi.waitFor(() => expect(useGameStore.getState().standbyLeaderboardRun?.runId).toBe('run-3'));
   });
 
+  it('uses the signed-in batch when a guest preparation finishes after sign-in', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-12T12:00:00Z'));
+    let finishGuestPreparation: ((response: Response) => void) | undefined;
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      const body = JSON.parse(init?.body as string) as { action: string };
+      if (body.action === 'begin') return begun();
+      if (new Headers(init?.headers).has('Authorization')) return prepared(2);
+      return new Promise<Response>((resolve) => { finishGuestPreparation = resolve; });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const starting = useGameStore.getState().startGame(120, DEFAULT_SETTINGS);
+    const user = { id: 'player-1' } as NonNullable<ReturnType<typeof useUserStore.getState>['user']>;
+    const session = { user, access_token: 'signed-in-token' } as NonNullable<ReturnType<typeof useUserStore.getState>['session']>;
+    useUserStore.setState({ user, session });
+    await useGameStore.getState().warmLeaderboardRun();
+    finishGuestPreparation?.(prepared(1));
+    await starting;
+    expect(useGameStore.getState()).toMatchObject({
+      status: 'playing',
+      queuedRankedStart: false,
+      leaderboardRun: { runId: 'run-2' },
+      startError: null,
+    });
+    await useGameStore.getState().warmLeaderboardRun();
+  });
+
   it('retries activation without interrupting gameplay', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-12T12:00:00Z'));

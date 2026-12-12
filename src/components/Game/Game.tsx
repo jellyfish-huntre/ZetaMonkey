@@ -633,7 +633,7 @@ export default function Game() {
                  </div>
                  {startError && (
                    <div className={styles.rankedStartError}>
-                     <p>{startError}</p>
+                     <p role="status">{startError}</p>
                      <div className={styles.actions}>
                        <button className={styles.btnPrimary} onClick={() => void startGame(currentSettings.duration, currentSettings)}>Retry Ranked</button>
                        <button className={styles.btnSecondary} onClick={() => startUnrankedGame(currentSettings.duration, currentSettings)}>Play Unranked</button>
@@ -719,7 +719,7 @@ export default function Game() {
             </div>
             {startError && (
               <div className={styles.rankedStartError}>
-                <p>{startError}</p>
+                <p role="status">{startError}</p>
                 <div className={styles.actions}>
                   <button className={styles.btnPrimary} onClick={() => void startGame(120, currentSettings)}>Retry Ranked</button>
                   <button className={styles.btnSecondary} onClick={() => startUnrankedGame(120, currentSettings)}>Play Unranked</button>

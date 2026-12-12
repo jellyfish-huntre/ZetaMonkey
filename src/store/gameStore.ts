@@ -103,7 +103,7 @@ interface GameState {
   endGame: () => void;
 }
 
-let standbyPreparationPromise: Promise<void> | null = null;
+let standbyPreparation: { ownerKey: string; requestId: symbol; promise: Promise<void> } | null = null;
 const activationPromises = new Map<string, Promise<boolean>>();
 
 const leaderboardOwnerKey = () => useUserStore.getState().user?.id ?? 'guest';
@@ -153,14 +153,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (get().standbyPreparationStatus !== 'ready') set({ standbyPreparationStatus: 'ready' });
       return;
     }
-    if (standbyPreparationPromise) return standbyPreparationPromise;
+    if (standbyPreparation?.ownerKey === ownerKey) return standbyPreparation.promise;
 
     set({ standbyLeaderboardRun: null, standbyPreparationStatus: 'loading' });
-    standbyPreparationPromise = (async () => {
+    const requestId = Symbol();
+    const promise = (async () => {
       try {
         const accessToken = useUserStore.getState().session?.access_token;
         const prepared = await prepareLeaderboardRun(accessToken);
-        if (leaderboardOwnerKey() !== ownerKey || !isUsableStandby({ ...prepared, ownerKey }, ownerKey)) {
+        if (standbyPreparation?.requestId !== requestId || leaderboardOwnerKey() !== ownerKey) return;
+        if (!isUsableStandby({ ...prepared, ownerKey }, ownerKey)) {
           throw new Error('Could not prepare this run. Please try again.');
         }
         set({
@@ -168,17 +170,20 @@ export const useGameStore = create<GameState>((set, get) => ({
           standbyPreparationStatus: 'ready',
         });
       } catch (error) {
+        if (standbyPreparation?.requestId !== requestId || leaderboardOwnerKey() !== ownerKey) return;
         set({ standbyPreparationStatus: 'error' });
         throw error;
       } finally {
-        standbyPreparationPromise = null;
+        if (standbyPreparation?.requestId === requestId) standbyPreparation = null;
       }
     })();
 
-    return standbyPreparationPromise;
+    standbyPreparation = { ownerKey, requestId, promise };
+    return promise;
   },
 
   invalidateLeaderboardStandby: () => {
+    standbyPreparation = null;
     set({
       standbyLeaderboardRun: null,
       standbyPreparationStatus: 'idle',
@@ -282,13 +287,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       && isDefaultSettings(settings);
 
     if (isProtectedCandidate) {
+      if (get().queuedRankedStart) return;
       set({ queuedRankedStart: true, startError: null });
       if (get().startPreparedLeaderboardRun(settings)) return;
       try {
-        await get().warmLeaderboardRun();
-        if (get().queuedRankedStart) get().startPreparedLeaderboardRun(settings);
+        let ownerKey: string;
+        do {
+          ownerKey = leaderboardOwnerKey();
+          await get().warmLeaderboardRun();
+        } while (get().queuedRankedStart && ownerKey !== leaderboardOwnerKey());
+        if (get().queuedRankedStart && !get().startPreparedLeaderboardRun(settings)) {
+          throw new Error('Could not start a ranked game. Please try again.');
+        }
         return;
       } catch (error) {
+        if (!get().queuedRankedStart) return;
         set({
           queuedRankedStart: false,
           startError: error instanceof Error ? error.message : 'Could not prepare a ranked run.',
@@ -305,7 +318,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       gameHistory: [], skipsCount: 0, mistakes: 0, settings, targetCategory,
       mode: context.mode ?? 'solo', seed: context.seed ?? null, endsAt, randomSource,
       finishReason: null, leaderboardRun: null, leaderboardVerification: 'idle',
-      leaderboardResult: null, startError: null,
+      leaderboardResult: null, startError: null, queuedRankedStart: false,
     });
   },
 

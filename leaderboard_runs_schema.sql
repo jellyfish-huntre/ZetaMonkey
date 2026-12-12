@@ -77,8 +77,7 @@ begin
     raise exception 'INVALID_RUN_BATCH';
   end if;
 
-  perform public.expire_leaderboard_runs();
-
+  -- Begin and submit enforce expiry for their own run. Keep bulk expiry off the start path.
   return query
   insert into public.leaderboard_runs(token_hash, user_id, questions, answer_key)
   values (p_token_hash, p_user_id, p_questions, p_answer_key)

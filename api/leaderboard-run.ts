@@ -4,10 +4,10 @@ import {
   hashRunToken,
 } from './leaderboard-run-core.js';
 
-const json = (body: Record<string, unknown>, status: number) =>
+const json = (body: Record<string, unknown>, status: number, headers?: Record<string, string>) =>
   Response.json(body, {
     status,
-    headers: { 'Cache-Control': 'no-store, max-age=0' },
+    headers: { 'Cache-Control': 'no-store, max-age=0', ...headers },
   });
 
 interface RpcError {
@@ -77,9 +77,12 @@ export async function handleLeaderboardRun(request: Request): Promise<Response> 
     const action = body.action;
 
     if (action === 'prepare') {
+      const authStartedAt = performance.now();
       const user = await optionalUser(request);
+      const authDuration = performance.now() - authStartedAt;
       const runToken = createRunToken();
       const batch = generateRankedQuestionBatch();
+      const rpcStartedAt = performance.now();
       const rows = await rpc<Array<{ run_id: string; prepared_expires_at: string }>>(
         'prepare_leaderboard_run',
         {
@@ -89,6 +92,7 @@ export async function handleLeaderboardRun(request: Request): Promise<Response> 
           p_answer_key: batch.answers,
         },
       );
+      const rpcDuration = performance.now() - rpcStartedAt;
       const row = rows[0];
       if (!row) throw new Error('RUN_NOT_CREATED');
       return json({
@@ -97,7 +101,9 @@ export async function handleLeaderboardRun(request: Request): Promise<Response> 
         runToken,
         preparedExpiresAt: row.prepared_expires_at,
         questions: batch.prompts,
-      }, 200);
+      }, 200, {
+        'Server-Timing': `auth;dur=${authDuration.toFixed(1)}, prepare_rpc;dur=${rpcDuration.toFixed(1)}`,
+      });
     }
 
     const runId = typeof body.runId === 'string' ? body.runId : '';

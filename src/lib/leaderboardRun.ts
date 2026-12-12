@@ -54,6 +54,7 @@ const request = async <T>(
   body: Record<string, unknown>,
   fallbackMessage: string,
   accessToken?: string | null,
+  signal?: AbortSignal,
 ): Promise<T> => {
   const response = await fetch('/api/leaderboard-run', {
     method: 'POST',
@@ -62,14 +63,20 @@ const request = async <T>(
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
     },
     body: JSON.stringify(body),
-  });
+    signal,
+  }).catch(() => { throw new Error(fallbackMessage); });
   const data = await response.json().catch(() => ({})) as { error?: string };
   if (!response.ok) throw new Error(fallbackMessage);
   return data as T;
 };
 
 export const prepareLeaderboardRun = (accessToken?: string | null) =>
-  request<PrepareResponse>({ action: 'prepare' }, 'Could not start a ranked game. Please try again.', accessToken);
+  request<PrepareResponse>(
+    { action: 'prepare' },
+    'Could not start a ranked game. Please try again.',
+    accessToken,
+    AbortSignal.timeout(15_000),
+  );
 
 export const beginLeaderboardRun = (run: PendingLeaderboardRun, clientStartedAt: string) =>
   request<BeginResponse>(
