@@ -8,6 +8,7 @@ import {
 import { type FruitId } from '../../lib/versus';
 import { usePartyStore } from '../../store/partyStore';
 import gameStyles from '../Game/Game.module.css';
+import MobileKeypad from '../Game/MobileKeypad';
 import PartySettingsPanel from './PartySettingsPanel';
 import styles from './PartyRoom.module.css';
 
@@ -140,10 +141,12 @@ const roundResult = (match: PartyMatch) => {
 export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () => void }) {
   const { playerId, hostId, offset, acknowledgements, connection, error, submit, startMatch, returnToLobby, mode, players, settings } = usePartyStore();
   const [now, setNow] = useState(Date.now);
-  const [answer, setAnswer] = useState('');
+  const [draft, setDraft] = useState({ round: match.round, value: '' });
   const [submission, setSubmission] = useState<{ previous: string; expiry: number } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const target = match.mode === 'target';
+  const answer = !target || draft.round === match.round ? draft.value : '';
+  const setAnswer = (value: string) => setDraft({ round: match.round, value });
   const adjusted = now + offset;
   const targetTiming = targetPhase(match, adjusted);
   const progress = playerId ? match.progress[playerId] : undefined;
@@ -190,6 +193,12 @@ export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () 
     setSubmission({ previous: acknowledgement ?? '', expiry: Date.now() + 3500 });
     setAnswer('');
     void submit(answer.trim());
+  };
+
+  const pressKeypadKey = (key: string) => {
+    if (key === 'backspace') setAnswer(answer.slice(0, -1));
+    else if (key === '-' && !target) setAnswer(answer.startsWith('-') ? answer.slice(1) : `-${answer}`.slice(0, 6));
+    else setAnswer(`${answer}${key}`.slice(0, target ? 64 : 6));
   };
 
   const puzzle = targetPuzzle(match.seed, match.round);
@@ -275,11 +284,12 @@ export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () 
       {canAnswer && (
         <form className={styles.answer} onSubmit={submitAnswer}>
           <input ref={input} aria-label={target ? 'Expression' : 'Answer'} placeholder={target ? 'e.g. (4 + 7) × 3' : 'Answer'}
-            inputMode={target ? 'text' : 'numeric'} autoComplete="off" spellCheck={false}
+            inputMode="none" autoComplete="off" spellCheck={false}
             maxLength={target ? 64 : 6} value={answer} onChange={event => setAnswer(event.target.value)} />
           <button className={gameStyles.btnPrimary} disabled={pending || !answer.trim()}>Submit</button>
         </form>
       )}
+      {canAnswer && <MobileKeypad onKey={pressKeypadKey} expression={target} inline />}
       {canAnswer && target && <p className={styles.description}>Use each number tile once. + − × ÷ and parentheses are allowed.</p>}
       {canAnswer && (
         <span className={styles.screenReaderOnly} role="status">

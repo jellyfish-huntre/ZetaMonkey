@@ -4,6 +4,7 @@ import { useUserStore } from './store/userStore';
 import GamePage from './routes/GamePage';
 import ProfilePage from './routes/ProfilePage';
 import LabPage from './routes/LabPage';
+import PartyPrototypesPage from './routes/PartyPrototypesPage';
 import MistakesPage from './routes/MistakesPage';
 import DebugData from './routes/DebugData';
 import Leaderboard from './components/Leaderboard/Leaderboard';
@@ -28,6 +29,7 @@ function App() {
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/leaderboard" element={<Leaderboard />} />
         <Route path="/lab" element={<LabPage />} />
+        <Route path="/lab/party-prototypes" element={<PartyPrototypesPage />} />
         <Route path="/mistakes" element={<MistakesPage />} />
         <Route path="/debug" element={<DebugData />} />
       </Routes>

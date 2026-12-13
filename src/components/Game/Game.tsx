@@ -33,6 +33,7 @@ import {
   X,
   type LucideIcon
 } from 'lucide-react';
+import MobileKeypad from './MobileKeypad';
 import styles from './Game.module.css';
 import PerformanceGraph from '../Charts/PerformanceGraph'; 
 import AuthModal from '../Auth/AuthModal';
@@ -989,30 +990,10 @@ export default function Game() {
          </div>
        </div>
 
-       <div className={styles.mobileNumpad} aria-label="Number pad">
-           {['1', '2', '3', '4', '5', '6', '7', '8', '9', '-', '0', 'backspace'].map(key => (
-             <button
-               type="button"
-               key={key}
-               className={`${styles.numpadKey} ${key === 'backspace' ? styles.numpadUtility : ''}`}
-               onPointerDown={event => event.preventDefault()}
-               onClick={() => pressNumpadKey(key)}
-               aria-label={key === 'backspace' ? 'Delete last digit' : key === '-' ? 'Toggle negative' : key}
-             >
-               {key === 'backspace' ? '⌫' : key === '-' ? '−' : key}
-             </button>
-           ))}
-           <button
-             type="button"
-             className={styles.mobileSkip}
-             onClick={() => {
-               skipQuestion();
-               setInput('');
-             }}
-           >
-             Skip question
-           </button>
-       </div>
+       <MobileKeypad onKey={pressNumpadKey} onSkip={() => {
+         skipQuestion();
+         setInput('');
+       }} />
        
        {!isClassic && (
          <div className={styles.footer}>

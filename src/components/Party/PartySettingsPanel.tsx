@@ -64,6 +64,9 @@ export default function PartySettingsPanel({ isHost }: { isHost: boolean }) {
             onChange={durationSeconds => setModeSettings('tug', { ...tug, durationSeconds })} />
           <NumberSetting label="Pulls to win" value={tug.pullsToWin} options={ropeDistances} editable={isHost}
             onChange={pullsToWin => setModeSettings('tug', { ...tug, pullsToWin })} />
+          <PartyDropdown label="Difficulty" value={tug.difficulty ?? 'standard'} editable={isHost}
+            options={[{ value: 'easy', label: 'Easy' }, { value: 'standard', label: 'Standard' }, { value: 'difficult', label: 'Difficult' }]}
+            onChange={difficulty => setModeSettings('tug', { ...tug, difficulty })} />
           <label className={styles.setting}>
             <span>Streak boost</span>
             <input type="checkbox" checked={tug.streakBoost}

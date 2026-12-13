@@ -1,4 +1,4 @@
-import { createSeededRandom } from './mathEngine';
+import { createSeededRandom, DEFAULT_SETTINGS, generateQuestion, type GameSettings } from './mathEngine';
 
 export const PARTY_MODES = {
   claim: { name: 'Number Claim', description: 'Solve equations to claim tiles on the shared board.' },
@@ -8,12 +8,14 @@ export const PARTY_MODES = {
 
 export type PartyMode = keyof typeof PARTY_MODES;
 export type PartyTeam = 0 | 1;
+export type TugDifficulty = 'easy' | 'standard' | 'difficult';
 export interface PartySettings {
   claim: { durationSeconds: number; adjacencyBonus: boolean; boardSize: number | 'auto' };
   tug: {
     durationSeconds: number;
     pullsToWin: number;
     streakBoost: boolean;
+    difficulty?: TugDifficulty;
     teamSelection: 'random' | 'chosen';
     chosenTeams: Record<string, PartyTeam>;
   };
@@ -22,7 +24,7 @@ export interface PartySettings {
 
 export const DEFAULT_PARTY_SETTINGS: PartySettings = {
   claim: { durationSeconds: 60, adjacencyBonus: true, boardSize: 'auto' },
-  tug: { durationSeconds: 60, pullsToWin: 15, streakBoost: true, teamSelection: 'random', chosenTeams: {} },
+  tug: { durationSeconds: 60, pullsToWin: 15, streakBoost: true, difficulty: 'standard', teamSelection: 'random', chosenTeams: {} },
   target: { solveSeconds: 25, rounds: 3 },
 };
 
@@ -44,6 +46,7 @@ export interface PartyMatch {
   lastClaimBonus?: { tile: number; neighbors: number[]; playerId: string; awardedAt: number };
   rope: number;
   round: number;
+  targetTimeSavedMs?: number;
   entries: Record<string, TargetEntry>;
 }
 
@@ -118,9 +121,27 @@ const shuffled = <T>(items: T[], seed: number) => {
 export const boardValues = (seed: number, size = DEFAULT_BOARD_WIDTH) =>
   shuffled(Array.from({ length: size ** 2 }, (_, index) => 12 + 2 * index), seed);
 
+const difficultTugSettings: GameSettings = {
+  ...DEFAULT_SETTINGS,
+  ranges: {
+    add: { min: 25, max: 250 },
+    sub: { min: 25, max: 250 },
+    mult: { min: 12, max: 30 },
+    div: { min: 12, max: 30 },
+  },
+};
+
 export const arithmeticPrompt = (match: PartyMatch, id: string) => {
   const question = match.progress[id].question;
   const random = createSeededRandom(match.seed + question * 7919 + Math.max(0, match.players.findIndex(player => player.id === id)) * 104729);
+  const difficulty = partyMatchSettings(match).tug.difficulty ?? 'standard';
+  if (difficulty !== 'easy') {
+    const { num1, num2, operation, answer } = generateQuestion(
+      difficulty === 'difficult' ? difficultTugSettings : DEFAULT_SETTINGS, undefined, random,
+    );
+    const symbol = { '+': '+', '-': '−', '*': '×', '/': '÷' }[operation];
+    return { text: `${num1} ${symbol} ${num2}`, answer };
+  }
   const number = (min: number, max: number) => min + Math.floor(random() * (max - min + 1));
   const a = number(2, 12);
   const b = number(2, 12);
@@ -160,10 +181,11 @@ export const targetPhase = (match: PartyMatch, now: number) => {
   const { rounds, solveSeconds } = partyMatchSettings(match).target;
   const solveMs = solveSeconds * 1000;
   const roundMs = solveMs + TARGET_REVEAL_MS;
-  const elapsed = Math.max(0, now - match.startsAt);
+  const effectiveStart = match.startsAt - (match.targetTimeSavedMs ?? 0);
+  const elapsed = Math.max(0, now - effectiveStart);
   const round = Math.min(rounds - 1, Math.floor(elapsed / roundMs));
   const reveal = elapsed - round * roundMs >= solveMs;
-  const deadline = match.startsAt + round * roundMs + (reveal ? roundMs : solveMs);
+  const deadline = effectiveStart + round * roundMs + (reveal ? roundMs : solveMs);
   return { round, reveal, deadline };
 };
 
@@ -233,7 +255,15 @@ export function applyPartyAnswer(match: PartyMatch, id: string, answer: PartyAns
     const { numbers, target } = targetPuzzle(match.seed, phase.round);
     const points = scoreTargetExpression(answer.value, numbers, target);
     if (points === null) return { ...match, progress: update({ feedback: 'That expression doesn’t hit the target using the available numbers.' }) };
-    return { ...match, entries: { ...match.entries, [id]: { expression: answer.value, points } }, progress: update({ score: progress.score + points, feedback: undefined }) };
+    const entries = { ...match.entries, [id]: { expression: answer.value, points } };
+    const savedMs = match.players.every(player => entries[player.id]) ? phase.deadline - now : 0;
+    return {
+      ...match,
+      entries,
+      endsAt: match.endsAt - savedMs,
+      targetTimeSavedMs: (match.targetTimeSavedMs ?? 0) + savedMs,
+      progress: update({ score: progress.score + points, feedback: undefined }),
+    };
   }
   if (answer.question !== progress.question) return match;
   const value = Number(answer.value);

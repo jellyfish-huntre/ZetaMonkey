@@ -1178,6 +1178,21 @@
     width: min(92vw, 360px);
   }
 
+  .inlineNumpad {
+    position: static;
+    transform: none;
+    justify-self: center;
+    width: min(100%, 360px);
+  }
+
+  .inlineNumpad[data-expression='true'] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .inlineNumpad[data-expression='true'] .numpadUtility {
+    grid-column: 1 / -1;
+  }
+
   .numpadKey {
     min-height: clamp(42px, 7.2vh, 58px);
     border: 1px solid var(--border);

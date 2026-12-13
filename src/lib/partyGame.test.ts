@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createSeededRandom, DEFAULT_SETTINGS, generateQuestion } from './mathEngine';
 import {
   advancePartyMatch, applyPartyAnswer, arithmeticPrompt, boardValues, canStartParty, canStartPartyMatch, claimPrompts,
   claimBoardSize, createPartyMatch, DEFAULT_PARTY_SETTINGS, playerTeam, scoreTargetExpression, targetPhase, targetPuzzle, type PartyMatch,
@@ -124,5 +125,28 @@ describe('party modes', () => {
     expect(advancePartyMatch(match, startsAt + 15_000).round).toBe(1);
     expect(match.endsAt).toBe(startsAt + 30_000);
     expect(advancePartyMatch(match, match.endsAt).finished).toBe(true);
+  });
+
+  it('reveals immediately after the last solver and starts the next puzzle after the reveal', () => {
+    const match = createPartyMatch('target', players, startsAt, 9);
+    const expression = '(3+10)*(3+10)';
+    const first = answer(match, 'host', expression, 0, startsAt + 2_000);
+    expect(targetPhase(first, startsAt + 2_000).reveal).toBe(false);
+    const solvedAt = startsAt + 4_000;
+    const solved = answer(first, 'guest', expression, 0, solvedAt);
+    expect(targetPhase(solved, solvedAt)).toEqual({ round: 0, reveal: true, deadline: solvedAt + 5_000 });
+    expect(solved.endsAt).toBe(match.endsAt - 21_000);
+    expect(advancePartyMatch(solved, solvedAt + 4_999)).toBe(solved);
+    const next = advancePartyMatch(solved, solvedAt + 5_000);
+    expect(next.round).toBe(1);
+    expect(next.entries).toEqual({});
+    expect(targetPhase(next, solvedAt + 5_000)).toEqual({ round: 1, reveal: false, deadline: solvedAt + 30_000 });
+  });
+
+  it('uses the same seeded question generator as Standard solo for Tug of War', () => {
+    const match = createPartyMatch('tug', players, startsAt, 42);
+    const { num1, num2, operation, answer: expectedAnswer } = generateQuestion(DEFAULT_SETTINGS, undefined, createSeededRandom(42));
+    const symbol = { '+': '+', '-': '−', '*': '×', '/': '÷' }[operation];
+    expect(arithmeticPrompt(match, 'host')).toEqual({ text: `${num1} ${symbol} ${num2}`, answer: expectedAnswer });
   });
 });

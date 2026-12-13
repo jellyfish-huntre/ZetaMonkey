@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useUserStore, weaknessCacheKey, type WeaknessAnalysisResult } from '../../store/userStore';
 import { useGameStore } from '../../store/gameStore';
 import { getCategoryLabel } from '../../lib/mathUtils';
-import { Target, AlertCircle, Clock, CheckCircle2, ChevronRight } from 'lucide-react';
+import { Target, AlertCircle, Clock, CheckCircle2, ChevronDown, ChevronRight } from 'lucide-react';
 import styles from './WeaknessAnalysis.module.css';
 
 export const WeaknessAnalysis: React.FC = () => {
@@ -46,11 +46,12 @@ export const WeaknessAnalysis: React.FC = () => {
   if (topWeaknesses.length === 0) return null;
 
   return (
-    <div className={styles.container}>
-      <div className={styles.header}>
-        <AlertCircle className={styles.headerIcon} size={20} />
-        <h2 className={styles.title}>Areas for Improvement</h2>
-      </div>
+    <details className={styles.container}>
+      <summary className={styles.header}>
+        <AlertCircle className={styles.headerIcon} size={20} aria-hidden="true" />
+        <span className={styles.title}>Areas for Improvement</span>
+        <ChevronDown className={styles.chevron} size={18} aria-hidden="true" />
+      </summary>
 
       <div className={styles.list}>
         {topWeaknesses.map((w) => (
@@ -80,6 +81,6 @@ export const WeaknessAnalysis: React.FC = () => {
           </div>
         ))}
       </div>
-    </div>
+    </details>
   );
 };
