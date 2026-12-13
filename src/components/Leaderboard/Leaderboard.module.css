@@ -243,8 +243,9 @@
   }
 
   .table :is(th, td):last-child {
-    width: 19%;
+    width: 22%;
     padding-inline-end: .45rem;
+    white-space: nowrap;
   }
 
   .table .scoreCol {

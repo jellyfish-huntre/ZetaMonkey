@@ -207,3 +207,73 @@
   border-color: var(--text-primary);
   color: var(--text-primary);
 }
+
+@media (max-width: 600px) {
+  .overlay {
+    padding: max(.6rem, env(safe-area-inset-top)) .6rem max(.6rem, env(safe-area-inset-bottom));
+  }
+
+  .modal {
+    display: flex;
+    flex-direction: column;
+    max-height: 100%;
+  }
+
+  .header, .footer {
+    flex: none;
+    padding: .75rem 1rem;
+  }
+
+  .content {
+    min-height: 0;
+    max-height: none;
+    padding: 1rem;
+    overscroll-behavior: contain;
+  }
+
+  .section {
+    margin-bottom: 1.25rem;
+  }
+
+  .opsGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .5rem;
+  }
+
+  .themesGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem;
+  }
+
+  .themeBtn {
+    gap: .5rem;
+    text-align: left;
+  }
+
+  .themePreview {
+    flex: none;
+  }
+
+  .rangeRow {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 8rem);
+    gap: .5rem;
+  }
+
+  .rangeLabel {
+    font-size: .85rem;
+  }
+
+  .inputs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    gap: .3rem;
+  }
+
+  .inputs input {
+    min-width: 0;
+    width: 100%;
+    padding: .4rem .15rem;
+    font-size: 1rem;
+  }
+}

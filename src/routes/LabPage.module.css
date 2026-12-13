@@ -166,3 +166,87 @@
   height: 100vh;
   color: var(--text-secondary);
 }
+
+@media (max-width: 600px) {
+  .container {
+    padding: 0 .6rem 1.25rem;
+  }
+
+  .header {
+    gap: .45rem;
+    margin: 0 -.6rem 1rem;
+    padding: .85rem .6rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .backBtn, .toggleBtn {
+    flex: none;
+    gap: .3rem;
+    padding: .45rem .5rem;
+    font-size: .75rem;
+  }
+
+  .backBtn {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .backBtn svg, .toggleBtn svg, .icon {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
+
+  .titleGroup {
+    gap: .35rem;
+  }
+
+  .title {
+    font-size: 1.1rem;
+  }
+
+  .intro {
+    margin-bottom: 1rem;
+    padding: .65rem .75rem;
+    font-size: .85rem;
+    line-height: 1.5;
+  }
+
+  .intro p {
+    margin: 0;
+  }
+
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .5rem;
+  }
+
+  .card {
+    min-width: 0;
+    padding: .65rem;
+    gap: .6rem;
+  }
+
+  .catStats {
+    flex-wrap: wrap;
+    gap: .4rem .8rem;
+  }
+
+  .catTitle, .catCode {
+    overflow-wrap: anywhere;
+  }
+
+  .catTitle {
+    font-size: .95rem;
+  }
+
+  .practiceBtn {
+    gap: .35rem;
+    padding: .6rem .2rem;
+    font-size: .75rem;
+  }
+
+  .practiceBtn svg, .stat svg {
+    flex: none;
+  }
+}
