@@ -7,6 +7,7 @@ import {
 import { useUserStore } from '../../store/userStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { useVersusStore } from '../../store/versusStore';
+import { usePartyStore } from '../../store/partyStore';
 import { isDefaultSettings, type Operation } from '../../lib/mathEngine';
 import { type FruitId } from '../../lib/versus';
 import {
@@ -26,7 +27,8 @@ import {
   Trophy,
   Sliders,
   Beaker,
-  Swords,
+   Swords,
+  Users,
   MessageSquare,
   X,
   type LucideIcon
@@ -36,9 +38,10 @@ import PerformanceGraph from '../Charts/PerformanceGraph';
 import AuthModal from '../Auth/AuthModal';
 import SettingsModal from '../Settings/SettingsModal';
 import FeedbackModal from '../Feedback/FeedbackModal';
+import PartyRoom, { PartyRound } from '../Party/PartyRoom';
 import { WeaknessAnalysis } from '../Analytics/WeaknessAnalysis';
 
-type VersusView = 'closed' | 'menu' | 'createLobby' | 'join' | 'joinLobby';
+type VersusView = 'closed' | 'menu' | 'createLobby' | 'join' | 'joinLobby' | 'party';
 type FruitCodeOption = {
   id: FruitId;
   label: string;
@@ -126,6 +129,14 @@ export default function Game() {
 
   const isVersusOpen = versusView !== 'closed';
   const rankedSettingsEligible = isDefaultSettings(currentSettings);
+  const partyMatch = usePartyStore(state => state.match && (
+    state.players.some(player => player.id === state.playerId)
+    || state.match.players.some(player => player.id === state.playerId)
+  ) ? state.match : null);
+
+  useEffect(() => {
+    if (versusView === 'party') return () => { void usePartyStore.getState().leaveRoom(); };
+  }, [versusView]);
 
   useEffect(() => {
     if (!rankedSettingsEligible) {
@@ -514,6 +525,19 @@ export default function Game() {
   }
 
   if (status === 'idle') {
+    if (versusView === 'party' && partyMatch) {
+      return <PartyRound key={partyMatch.id} match={partyMatch} onLeave={() => void usePartyStore.getState().leaveRoom()} />;
+    }
+    const partyOverlay = versusView === 'party' && (
+      <div className={styles.versusOverlay} role="dialog" aria-modal="true" aria-labelledby="versus-title">
+        <div className={`${styles.versusPanel} ${styles.partyPanel}`}>
+          <button className={styles.versusClose} onClick={closeVersus} aria-label="Close Party Games">
+            <X size={18} />
+          </button>
+          <PartyRoom name={playerDisplayName} fruits={FRUIT_CODE_OPTIONS} />
+        </div>
+      </div>
+    );
     const isClassic = theme === 'classic';
 
     if (isClassic) {
@@ -630,6 +654,7 @@ export default function Game() {
 
                  <div className={styles.classicStartWrapper}>
                     <button className={styles.classicStartBtn} onClick={() => void startGame(currentSettings.duration, currentSettings)}>Start</button>
+                    <button className={styles.classicStartBtn} onClick={() => setVersusView('party')}>Party Games</button>
                  </div>
                  {startError && (
                    <div className={styles.rankedStartError}>
@@ -643,6 +668,7 @@ export default function Game() {
               </div>
            </div>
 
+           {partyOverlay}
            {showAuth && <AuthModal onClose={() => setShowAuth(false)} />}
            {showSettings && <SettingsModal onClose={() => setShowSettings(false)} />}
            {showFeedback && <FeedbackModal onClose={() => setShowFeedback(false)} />}
@@ -713,10 +739,13 @@ export default function Game() {
                  <Play size={24} /> Press Space
                </button>
                <button className={styles.versusButton} onClick={openVersusMenu}>
-                 <span className={styles.newRibbon}>NEW!</span>
                  <Swords size={18} /> Versus
                </button>
             </div>
+            <button className={`${styles.versusButton} ${styles.partyEntry}`} onClick={() => setVersusView('party')}>
+              <span className={styles.newRibbon} aria-hidden="true">NEW!</span>
+              <Users size={18} /> Party Games
+            </button>
             {startError && (
               <div className={styles.rankedStartError}>
                 <p role="status">{startError}</p>
@@ -728,7 +757,8 @@ export default function Game() {
             )}
          </div>
 
-         {isVersusOpen && (
+         {partyOverlay}
+         {isVersusOpen && versusView !== 'party' && (
            <div className={styles.versusOverlay} role="dialog" aria-modal="true" aria-labelledby="versus-title">
              <div className={styles.versusPanel}>
                <button className={styles.versusClose} onClick={closeVersus} title="Close Versus">
@@ -740,7 +770,7 @@ export default function Game() {
                    <div className={styles.versusHeader}>
                      <div className={styles.versusMark}><Swords size={24} /></div>
                      <h2 id="versus-title">Versus</h2>
-                     <p>Race an opponent through the same two-minute question set.</p>
+                     <p>Play a friend through the same two-minute question set.</p>
                    </div>
                    <div className={styles.versusChoices}>
                      <button className={styles.versusChoice} onClick={() => void createVersusGame()}>

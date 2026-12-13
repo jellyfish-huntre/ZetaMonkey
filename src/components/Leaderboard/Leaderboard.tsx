@@ -85,7 +85,7 @@ export default function Leaderboard() {
                   <th className={styles.rankCol}>Rank</th>
                   <th>User</th>
                   <th>Score</th>
-                  <th>Speed (QPM)</th>
+                  <th><span className={styles.speedFull}>Speed (QPM)</span><span className={styles.speedShort}>QPM</span></th>
                   <th>Accuracy</th>
                 </tr>
               </thead>

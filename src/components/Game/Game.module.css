@@ -196,7 +196,7 @@
   top: 7px;
   right: -28px;
   width: 86px;
-  background: #e11d48;
+  background: #147553;
   color: #ffffff;
   font-size: 0.56rem;
   font-weight: 800;
@@ -1276,5 +1276,34 @@
 
   .numpadKey {
     min-height: 40px;
+  }
+}
+
+.partyEntry {
+  margin: 0.75rem auto 0;
+  padding-inline-end: 2rem;
+}
+
+.partyPanel {
+  max-height: calc(100dvh - 3rem);
+  overflow: auto;
+}
+
+@media (max-width: 600px) {
+  .versusOverlay:has(.partyPanel) {
+    padding: .75rem;
+  }
+
+  .partyPanel {
+    max-height: calc(100dvh - 1.5rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  .partyPanel .lobbyPlayers {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .partyPanel .lobbyPlayers span:last-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 }

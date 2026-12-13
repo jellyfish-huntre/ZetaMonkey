@@ -176,3 +176,85 @@
 .topThree .username {
   font-size: 1.1rem;
 }
+
+.speedShort {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .header {
+    gap: .75rem;
+    padding: .85rem 1rem;
+  }
+
+  .backBtn {
+    flex: none;
+    padding: .45rem .55rem;
+    font-size: .75rem;
+  }
+
+  .title {
+    font-size: 1.1rem;
+  }
+
+  .content {
+    min-width: 0;
+    padding: 1.25rem .6rem;
+  }
+
+  .tabs, .disclaimer {
+    margin-bottom: 1rem;
+  }
+
+  .tabs {
+    gap: .5rem;
+  }
+
+  .tab, .disclaimer {
+    padding: .65rem .75rem;
+  }
+
+  .table {
+    table-layout: fixed;
+  }
+
+  .table th, .table td {
+    padding: .65rem .28rem;
+  }
+
+  .table th {
+    font-size: .63rem;
+    letter-spacing: 0;
+  }
+
+  .table td, .topThree .username {
+    font-size: .8rem;
+  }
+
+  .table .rankCol {
+    width: 12%;
+  }
+
+  .table :is(th, td):nth-child(n+3) {
+    width: 17%;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
+  .table :is(th, td):last-child {
+    width: 19%;
+    padding-inline-end: .45rem;
+  }
+
+  .table .scoreCol {
+    font-size: .95rem;
+  }
+
+  .username {
+    overflow-wrap: anywhere;
+  }
+
+  .speedFull { display: none; }
+  .speedShort { display: inline; }
+}
