@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { recordMultiplayerCompletion, waitForMultiplayerCompletion } from '../lib/multiplayerStats';
 import { DEFAULT_SETTINGS } from '../lib/mathEngine';
 import { useGameStore } from './gameStore';
 import {
@@ -621,6 +622,9 @@ export const useVersusStore = create<VersusState>((set, get) => ({
   finishLocal: async (score) => {
     const state = get();
     if (state.localFinished || state.resultReason === 'forfeit') return;
+    if (state.roomId && state.playerId && useGameStore.getState().finishReason === 'time_up') {
+      recordMultiplayerCompletion(state.roomId, state.playerId, state.roomId, 'versus');
+    }
     const sequence = state.localSequence + 1;
     set({
       phase: 'finished',
@@ -661,6 +665,7 @@ export const useVersusStore = create<VersusState>((set, get) => ({
     }
 
     if (state.roomId && state.playerId) {
+      await waitForMultiplayerCompletion(state.roomId);
       await supabase.rpc('leave_versus_room', {
         p_room_id: state.roomId,
         p_player_id: state.playerId,

@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { recordMultiplayerCompletion, waitForMultiplayerCompletion } from '../lib/multiplayerStats';
 import { createEnvelope, isValidEnvelope, parseFruitCode, serializeFruitCode, type FruitCode } from '../lib/versus';
 import {
   advancePartyMatch, applyPartyAnswer, canStartPartyMatch, createPartyMatch, DEFAULT_PARTY_SETTINGS, PARTY_CAPACITY, targetPhase,
@@ -80,6 +81,10 @@ const snapshot = () => {
 
 const publish = () => { void send('snapshot', snapshot()); };
 const update = (data: Partial<PartySnapshot>) => {
+  const current = session;
+  if (current?.host && current.roomId && data.match?.finished && !usePartyStore.getState().match?.finished) {
+    recordMultiplayerCompletion(current.roomId, current.id, data.match.id, data.match.mode);
+  }
   usePartyStore.setState(state => ({ ...data, revision: state.revision + 1 }));
   publish();
 };
@@ -230,8 +235,10 @@ const newSession = (host: boolean, name: string): PartySession => ({
 });
 
 const releaseReservation = (current: PartySession) => {
-  if (current.host && current.roomId) {
-    void supabase.rpc('leave_versus_room', { p_room_id: current.roomId, p_player_id: current.id }).then(() => undefined);
+  const roomId = current.roomId;
+  if (current.host && roomId) {
+    const release = () => supabase.rpc('leave_versus_room', { p_room_id: roomId, p_player_id: current.id });
+    void Promise.resolve(waitForMultiplayerCompletion(roomId)).then(release);
   }
 };
 
