@@ -11,6 +11,7 @@ export type VersusRole = 'host' | 'guest';
 export type VersusResult = 'win' | 'loss' | 'tie';
 
 export interface MatchStartData {
+  matchId?: string;
   seed: number;
   startsAt: number;
   endsAt: number;
@@ -25,6 +26,7 @@ export interface VersusEnvelope<T> {
 }
 
 export interface ScoreUpdateData {
+  matchId?: string;
   score: number;
   sequence: number;
 }
@@ -34,17 +36,20 @@ export interface MatchFinishData extends ScoreUpdateData {
   winnerId?: string;
 }
 
-export interface StateSnapshotData {
+export interface StateSnapshotData extends ScoreUpdateData {
   start: MatchStartData | null;
-  score: number;
-  sequence: number;
   finished: boolean;
+  rematchReady?: boolean;
   finishReason: 'time_up' | 'forfeit' | null;
   winnerId?: string;
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
+
+const isMatchId = (value: unknown): boolean => value === undefined || (
+  typeof value === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)
+);
 
 export const isFruitId = (value: unknown): value is FruitId =>
   typeof value === 'string' && (FRUIT_IDS as readonly string[]).includes(value);
@@ -96,7 +101,7 @@ export const isValidEnvelope = (
 
 export const isMatchStartData = (value: unknown): value is MatchStartData => {
   if (!isRecord(value)) return false;
-  return Number.isInteger(value.seed)
+  return isMatchId(value.matchId) && Number.isInteger(value.seed)
     && typeof value.startsAt === 'number'
     && typeof value.endsAt === 'number'
     && value.endsAt > value.startsAt;
@@ -104,7 +109,7 @@ export const isMatchStartData = (value: unknown): value is MatchStartData => {
 
 export const isScoreUpdateData = (value: unknown): value is ScoreUpdateData => {
   if (!isRecord(value)) return false;
-  return typeof value.score === 'number'
+  return isMatchId(value.matchId) && typeof value.score === 'number'
     && Number.isInteger(value.score)
     && value.score >= 0
     && typeof value.sequence === 'number'
@@ -122,6 +127,7 @@ export const isStateSnapshotData = (value: unknown): value is StateSnapshotData 
   if (!isRecord(value) || !isScoreUpdateData(value)) return false;
   if (value.start !== null && !isMatchStartData(value.start)) return false;
   if (typeof value.finished !== 'boolean') return false;
+  if (value.rematchReady !== undefined && typeof value.rematchReady !== 'boolean') return false;
   if (value.finishReason !== null && value.finishReason !== 'time_up' && value.finishReason !== 'forfeit') {
     return false;
   }

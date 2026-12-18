@@ -60,6 +60,8 @@ interface VersusState {
   localSequence: number;
   localFinished: boolean;
   opponentFinished: boolean;
+  rematchReady: boolean;
+  opponentRematchReady: boolean;
   countdown: number;
   disconnectRemaining: number | null;
   result: VersusResult | null;
@@ -70,6 +72,7 @@ interface VersusState {
   joinRoom: (code: FruitCode, displayName: string) => Promise<boolean>;
   publishScore: (score: number) => Promise<void>;
   finishLocal: (score: number) => Promise<void>;
+  requestRematch: () => void;
   leaveRoom: () => Promise<void>;
   resetSession: () => void;
 }
@@ -100,6 +103,8 @@ const initialState = {
   localSequence: 0,
   localFinished: false,
   opponentFinished: false,
+  rematchReady: false,
+  opponentRematchReady: false,
   countdown: 0,
   disconnectRemaining: null,
   result: null,
@@ -176,8 +181,7 @@ const updateResultFromScores = () => {
 };
 
 const startLocalGame = (start: MatchStartData) => {
-  const game = useGameStore.getState();
-  if (game.mode === 'versus' && (game.status === 'playing' || game.status === 'finished')) return;
+  if (currentStart !== start || useVersusStore.getState().phase !== 'countdown') return;
 
   useGameStore.getState().startGame(
     VERSUS_DURATION_SECONDS,
@@ -189,7 +193,6 @@ const startLocalGame = (start: MatchStartData) => {
 };
 
 const applyMatchStart = (start: MatchStartData) => {
-  if (currentStart && currentStart.seed === start.seed && currentStart.endsAt === start.endsAt) return;
   currentStart = start;
 
   clearIntervalTimer(countdownTimer);
@@ -200,7 +203,13 @@ const applyMatchStart = (start: MatchStartData) => {
     useVersusStore.setState({ countdown: remaining });
   };
 
-  useVersusStore.setState({ phase: 'countdown', error: null });
+  useVersusStore.setState({
+    phase: 'countdown', error: null,
+    opponentScore: 0, opponentSequence: -1, opponentFinished: false,
+    localScore: 0, localSequence: 0, localFinished: false,
+    rematchReady: false, opponentRematchReady: false,
+    result: null, resultReason: null, winnerId: null,
+  });
   updateCountdown();
   countdownTimer = setInterval(updateCountdown, 200);
 
@@ -213,18 +222,43 @@ const applyMatchStart = (start: MatchStartData) => {
   }, delay);
 };
 
+const acceptStartFromHost = (start: MatchStartData) => {
+  const state = useVersusStore.getState();
+  if (state.role !== 'guest') return;
+  if (!currentStart && !start.matchId && state.phase === 'waiting') applyMatchStart(start);
+  else if (currentStart && start.matchId && start.startsAt > currentStart.startsAt
+    && state.phase === 'finished' && state.rematchReady) applyMatchStart(start);
+};
+
+const startRematchAsHost = () => {
+  const state = useVersusStore.getState();
+  if (state.role !== 'host' || state.phase !== 'finished' || !state.opponentConnected
+    || state.connectionState !== 'connected' || !state.rematchReady || !state.opponentRematchReady) return;
+  const startsAt = Date.now() + VERSUS_COUNTDOWN_MS;
+  const start: MatchStartData = {
+    matchId: crypto.randomUUID(),
+    seed: crypto.getRandomValues(new Uint32Array(1))[0],
+    startsAt,
+    endsAt: startsAt + VERSUS_DURATION_SECONDS * 1000,
+  };
+  applyMatchStart(start);
+  void sendEvent('match_start', start);
+};
+
 const broadcastSnapshot = async () => {
   const state = useVersusStore.getState();
   const game = useGameStore.getState();
   const data: StateSnapshotData = {
     start: currentStart,
+    matchId: currentStart?.matchId,
     score: state.localScore,
     sequence: state.localSequence,
     finished: state.localFinished,
+    rematchReady: state.rematchReady,
     finishReason: state.resultReason === 'forfeit' ? 'forfeit' : state.localFinished ? 'time_up' : null,
     winnerId: state.winnerId ?? undefined,
   };
-  if (game.mode === 'versus') data.score = game.score;
+  if (state.phase === 'playing' && game.mode === 'versus') data.score = game.score;
   await sendEvent('state_snapshot', data);
 };
 
@@ -245,6 +279,7 @@ const declareOpponentForfeit = async () => {
   if (useGameStore.getState().status === 'playing') useGameStore.getState().endGame();
 
   const finish: MatchFinishData = {
+    matchId: currentStart?.matchId,
     score: state.localScore,
     sequence: state.localSequence,
     reason: 'forfeit',
@@ -345,8 +380,11 @@ const handlePresenceSync = () => {
       opponentName: opponent.displayName,
       opponentConnected: true,
     });
-    if (state.role === 'host') void beginMatchAsHost();
-    else void sendEvent('state_request', {});
+    if (state.role === 'host') {
+      void beginMatchAsHost();
+      startRematchAsHost();
+    }
+    if (!state.opponentConnected) void sendEvent('state_request', {});
     return;
   }
 
@@ -370,11 +408,12 @@ const handleBroadcast = (event: string, raw: unknown) => {
   }
 
   if (event === 'match_start' && isMatchStartData(raw.data)) {
-    applyMatchStart(raw.data);
+    acceptStartFromHost(raw.data);
     return;
   }
 
   if (event === 'score_update' && isScoreUpdateData(raw.data)) {
+    if (!currentStart || raw.data.matchId !== currentStart.matchId) return;
     if (raw.data.sequence <= state.opponentSequence || raw.data.score < state.opponentScore) return;
     useVersusStore.setState({
       opponentScore: raw.data.score,
@@ -385,6 +424,7 @@ const handleBroadcast = (event: string, raw: unknown) => {
   }
 
   if (event === 'match_finish' && isMatchFinishData(raw.data)) {
+    if (!currentStart || raw.data.matchId !== currentStart.matchId) return;
     if (raw.data.sequence >= state.opponentSequence && raw.data.score >= state.opponentScore) {
       useVersusStore.setState({
         opponentScore: raw.data.score,
@@ -415,8 +455,10 @@ const handleBroadcast = (event: string, raw: unknown) => {
   }
 
   if (event === 'state_snapshot' && isStateSnapshotData(raw.data)) {
-    if (!currentStart && raw.data.start) applyMatchStart(raw.data.start);
-    if (raw.data.sequence >= state.opponentSequence && raw.data.score >= state.opponentScore) {
+    if (raw.data.start) acceptStartFromHost(raw.data.start);
+    if (!currentStart || raw.data.matchId !== currentStart.matchId) return;
+    const match = useVersusStore.getState();
+    if (raw.data.sequence >= match.opponentSequence && raw.data.score >= match.opponentScore) {
       useVersusStore.setState({
         opponentScore: raw.data.score,
         opponentSequence: raw.data.sequence,
@@ -436,8 +478,16 @@ const handleBroadcast = (event: string, raw: unknown) => {
       if (useGameStore.getState().status === 'playing') useGameStore.getState().endGame();
     } else {
       updateResultFromScores();
+      if (raw.data.rematchReady && raw.data.finishReason === 'time_up') {
+        useVersusStore.setState({ opponentRematchReady: true });
+        startRematchAsHost();
+      }
     }
     return;
+  }
+
+  if (event === 'room_closed' && state.phase === 'finished') {
+    useVersusStore.setState({ opponentConnected: false, opponentRematchReady: false });
   }
 
   if (event === 'room_closed' && (state.phase === 'waiting' || state.phase === 'countdown')) {
@@ -616,14 +666,15 @@ export const useVersusStore = create<VersusState>((set, get) => ({
     if (state.phase !== 'playing' || score < state.localScore) return;
     const sequence = state.localSequence + 1;
     set({ localScore: score, localSequence: sequence });
-    await sendEvent('score_update', { score, sequence });
+    await sendEvent('score_update', { matchId: currentStart?.matchId, score, sequence });
   },
 
   finishLocal: async (score) => {
     const state = get();
-    if (state.localFinished || state.resultReason === 'forfeit') return;
+    if (state.phase !== 'playing' || state.localFinished || state.resultReason === 'forfeit') return;
+    const matchId = currentStart?.matchId;
     if (state.roomId && state.playerId && useGameStore.getState().finishReason === 'time_up') {
-      recordMultiplayerCompletion(state.roomId, state.playerId, state.roomId, 'versus');
+      recordMultiplayerCompletion(state.roomId, state.playerId, matchId ?? state.roomId, 'versus');
     }
     const sequence = state.localSequence + 1;
     set({
@@ -632,15 +683,23 @@ export const useVersusStore = create<VersusState>((set, get) => ({
       localSequence: sequence,
       localFinished: true,
     });
-    stopHeartbeat();
     updateResultFromScores();
-    await sendEvent('match_finish', { score, sequence, reason: 'time_up' } satisfies MatchFinishData);
+    await sendEvent('match_finish', { matchId, score, sequence, reason: 'time_up' } satisfies MatchFinishData);
+  },
+
+  requestRematch: () => {
+    const state = get();
+    if (state.phase !== 'finished' || state.resultReason !== 'score' || !state.opponentConnected
+      || state.connectionState !== 'connected' || state.rematchReady) return;
+    set({ rematchReady: true });
+    void broadcastSnapshot();
+    startRematchAsHost();
   },
 
   leaveRoom: async () => {
     const state = get();
-    const shouldNotify = state.role === 'host'
-      && (state.phase === 'waiting' || state.phase === 'countdown');
+    const shouldNotify = (state.role === 'host' && state.phase === 'waiting')
+      || state.phase === 'countdown' || state.phase === 'finished';
 
     clearRuntimeTimers();
     currentStart = null;

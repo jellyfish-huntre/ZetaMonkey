@@ -110,11 +110,14 @@ export default function Game() {
     disconnectRemaining,
     result: versusResult,
     resultReason: versusResultReason,
+    rematchReady,
+    opponentRematchReady,
     error: versusError,
     createRoom,
     joinRoom,
     publishScore,
     finishLocal,
+    requestRematch,
     leaveRoom,
   } = useVersusStore();
   const navigate = useNavigate();
@@ -411,11 +414,30 @@ export default function Game() {
 
   if (status === 'finished') {
     if (mode === 'versus') {
+      if (versusPhase === 'countdown' || versusPhase === 'error') {
+        return (
+          <div className={styles.container}>
+            <div className={styles.summary}>
+              <h1 className={styles.scoreLabel} role="status">
+                {versusError ?? `Rematch starts in ${Math.max(1, countdown)}…`}
+              </h1>
+              <button className={styles.btnSecondary} onClick={() => void closeVersus()}>
+                Back to Menu
+              </button>
+            </div>
+          </div>
+        );
+      }
       const result = versusResult ?? (score === opponentScore ? 'tie' : score > opponentScore ? 'win' : 'loss');
       const resultTitle = result === 'win' ? 'Victory' : result === 'loss' ? 'Defeat' : 'Tie Game';
       const resultDetail = versusResultReason === 'forfeit'
         ? result === 'win' ? 'Your opponent did not reconnect in time.' : 'You did not reconnect in time.'
         : 'The shared two-minute timer has ended.';
+      const canRematch = versusResultReason === 'score' && opponentConnected && versusConnection === 'connected';
+      const rematchStatus = !opponentConnected && versusResultReason === 'score'
+        ? 'Your opponent is disconnected.'
+        : rematchReady ? 'Waiting for your opponent to play again…'
+          : opponentRematchReady ? 'Your opponent wants to play again.' : null;
 
       return (
         <div className={styles.container}>
@@ -437,9 +459,10 @@ export default function Game() {
               </div>
             </div>
             <p className={styles.versusResultDetail}>{resultDetail}</p>
+            {rematchStatus && <p className={styles.versusResultDetail} role="status">{rematchStatus}</p>}
 
             <div className={styles.actions}>
-              <button className={styles.btnPrimary} onClick={() => void backToVersusMenu()}>
+              <button className={styles.btnPrimary} disabled={!canRematch || rematchReady} onClick={requestRematch}>
                 <RotateCcw size={20} /> Play Again
               </button>
               <button className={styles.btnSecondary} onClick={() => void closeVersus()}>
