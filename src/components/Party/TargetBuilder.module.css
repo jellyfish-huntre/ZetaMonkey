@@ -1,0 +1,76 @@
+.builder {
+  width: min(100%, 30rem);
+  display: grid;
+  gap: .7rem;
+  padding: clamp(.6rem, 3vw, 1rem);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-secondary);
+}
+
+.tiles, .operators {
+  display: grid;
+  gap: clamp(.25rem, 1.4vw, .6rem);
+}
+
+.tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.operators {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  width: min(100%, 17rem);
+  justify-self: center;
+}
+
+.tile, .emptyTile, .operator {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+
+.tile, .operator {
+  background: var(--bg-primary);
+  color: var(--text-primary);
+  font: 700 clamp(1.1rem, 5vw, 1.75rem)/1 var(--font-mono);
+  touch-action: manipulation;
+}
+
+.tile {
+  display: grid;
+  place-content: center;
+  min-height: clamp(3.2rem, 12vw, 5rem);
+  padding: .2rem;
+}
+
+.tile[data-compact='true'] { font-size: clamp(.75rem, 3vw, 1.2rem); }
+.fraction { display: grid; gap: .14em; font-size: .8em; }
+.fraction > span:first-child { border-bottom: 1px solid currentColor; padding-bottom: .12em; }
+.emptyTile { border-style: dashed; opacity: .6; }
+.operator { min-height: 44px; }
+.tile[data-result='true'], .tile[data-target='true'], .builder button:not(:disabled):hover { border-color: var(--accent); }
+.tile[aria-pressed='true'], .operator[aria-pressed='true'] {
+  color: var(--accent-foreground);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+.builder button:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+
+.feedback {
+  min-height: 3.25rem;
+  display: grid;
+  align-content: center;
+  gap: .25rem;
+  text-align: center;
+  color: var(--text-primary);
+  font-size: .85rem;
+}
+.feedback strong { color: var(--text-primary); font: 700 1rem var(--font-mono); overflow-wrap: anywhere; }
+.feedback[data-invalid='true'] > span { color: #ef4444; }
+@media (prefers-reduced-motion: no-preference) {
+  .feedback[data-invalid='true'] { animation: invalidMove .24s ease-out; }
+}
+@keyframes invalidMove {
+  25% { transform: translateX(-3px); }
+  50% { transform: translateX(3px); }
+  75% { transform: translateX(-2px); }
+}
+.actions { display: flex; align-items: stretch; justify-content: center; flex-wrap: wrap; gap: .4rem; }
+.actions button { min-height: 44px; padding: .5rem .7rem; font-size: .85rem; }

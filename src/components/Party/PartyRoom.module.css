@@ -10,12 +10,12 @@
 .round { width: min(100%, 680px); }
 .room > p { margin: 0; }
 .room > div:first-child { margin-bottom: 0; }
-.actions, .scores, .numbers, .prompts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.actions, .scores, .prompts { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .actions { justify-content: center; }
 .actions button { padding: .6rem 1rem; }
 .room button:disabled { cursor: default; opacity: .55; transform: none; }
 .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
-.modes button, .tile, .score, .numbers span, .prompts span {
+.modes button, .tile, .score, .prompts span {
   background: var(--bg-primary);
   color: var(--text-primary);
   border: 1px solid var(--border);
@@ -72,8 +72,8 @@
 .target { display: grid; justify-items: center; gap: .5rem; }
 .target > strong { font-size: 1.8rem; }
 .target > p { margin: 0; }
-.numbers, .prompts { justify-content: center; }
-.numbers span, .prompts span { font: 700 1rem var(--font-mono); padding: .5rem .65rem; }
+.prompts { justify-content: center; }
+.prompts span { font: 700 1rem var(--font-mono); padding: .5rem .65rem; }
 .reveal { display: grid; gap: .3rem; padding: 0; list-style: none; width: 100%; margin: 0; }
 .reveal li { display: flex; justify-content: space-between; gap: .5rem; overflow-wrap: anywhere; font-size: .85rem; }
 .answer { display: flex; min-width: 0; gap: .5rem; }

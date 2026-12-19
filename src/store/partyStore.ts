@@ -4,8 +4,8 @@ import { supabase } from '../lib/supabase';
 import { recordMultiplayerCompletion, waitForMultiplayerCompletion } from '../lib/multiplayerStats';
 import { createEnvelope, isValidEnvelope, parseFruitCode, serializeFruitCode, type FruitCode } from '../lib/versus';
 import {
-  advancePartyMatch, applyPartyAnswer, canStartPartyMatch, createPartyMatch, DEFAULT_PARTY_SETTINGS, PARTY_CAPACITY, targetPhase,
-  type PartyAnswer, type PartyMatch, type PartyMode, type PartyPlayer, type PartySettings,
+  advancePartyMatch, applyPartyAnswer, applyTargetDraft, canStartPartyMatch, createPartyMatch, DEFAULT_PARTY_SETTINGS, PARTY_CAPACITY, targetPhase,
+  type PartyAnswer, type PartyMatch, type PartyMode, type PartyPlayer, type PartySettings, type TargetDraft,
 } from '../lib/partyGame';
 
 interface PartyPresence extends PartyPlayer {
@@ -34,7 +34,8 @@ interface PartyState extends PartySnapshot {
   setModeSettings<M extends PartyMode>(mode: M, settings: PartySettings[M]): void;
   startMatch(): void;
   returnToLobby(): void;
-  submit(value: string): Promise<void>;
+  saveTargetDraft(matchId: string, round: number, expression: string | null): void;
+  submit(value: string, targetRound?: number): Promise<void>;
 }
 
 const blankSnapshot: PartySnapshot = {
@@ -54,6 +55,7 @@ interface PartySession {
   timer?: ReturnType<typeof setInterval>;
   lastSeen: number;
   lastHeartbeat: number;
+  targetDraftRevision: number;
 }
 let session: PartySession | null = null;
 
@@ -73,8 +75,10 @@ const send = async (event: string, data: unknown) => {
 const snapshot = () => {
   const { players, match, mode, settings, revision, acknowledgements } = usePartyStore.getState();
   let visibleMatch = match;
-  if (match?.mode === 'target' && !match.finished && !targetPhase(match, Date.now()).reveal) {
-    visibleMatch = { ...match, entries: Object.fromEntries(Object.keys(match.entries).map(id => [id, { expression: '', points: 0 }])) };
+  if (match?.mode === 'target') {
+    const entries = !match.finished && !targetPhase(match, Date.now()).reveal
+      ? Object.fromEntries(Object.keys(match.entries).map(id => [id, { expression: '', points: 0 }])) : match.entries;
+    visibleMatch = { ...match, targetDrafts: undefined, entries };
   }
   return { players, match: visibleMatch, mode, settings, revision, acknowledgements } satisfies PartySnapshot;
 };
@@ -98,6 +102,13 @@ const handleAnswer = (playerId: string, answer: PartyAnswer, requestId: string) 
     match: applyPartyAnswer(advancePartyMatch(match, now), playerId, answer, now),
     acknowledgements: { ...acknowledgements, [playerId]: requestId },
   });
+};
+
+const handleTargetDraft = (playerId: string, draft: TargetDraft) => {
+  const { match } = usePartyStore.getState();
+  if (!match) return;
+  const next = applyTargetDraft(match, playerId, draft, Date.now());
+  if (next !== match) usePartyStore.setState({ match: next });
 };
 
 const track = async (current: PartySession, roomId: string | null) => {
@@ -157,6 +168,14 @@ const onMessage = (current: PartySession, event: string, raw: unknown) => {
   if (current.host) {
     if (!state.players.some(player => player.id === raw.senderId)) return;
     if (event === 'request') publish();
+    if (event === 'target_draft' && raw.data && typeof raw.data === 'object') {
+      const draft = raw.data as Partial<TargetDraft>;
+      if (typeof draft.matchId === 'string' && Number.isSafeInteger(draft.round) && Number.isSafeInteger(draft.revision)
+        && Number.isSafeInteger(draft.changedAt)
+        && (draft.expression === null || (typeof draft.expression === 'string' && draft.expression.length <= 64))) {
+        handleTargetDraft(raw.senderId, draft as TargetDraft);
+      }
+    }
     if (event === 'answer' && raw.data && typeof raw.data === 'object') {
       const answer = raw.data as Partial<PartyAnswer> & { requestId?: unknown };
       if (typeof answer.matchId === 'string' && typeof answer.question === 'number' && typeof answer.value === 'string'
@@ -209,7 +228,7 @@ const connect = (current: PartySession, code: FruitCode) => {
     config: { broadcast: { self: false, ack: true }, presence: { key: current.id } },
   });
   current.channel = channel;
-  for (const event of ['snapshot', 'answer', 'request', 'closed']) {
+  for (const event of ['snapshot', 'answer', 'target_draft', 'request', 'closed']) {
     channel.on('broadcast', { event }, ({ payload }) => onMessage(current, event, payload));
   }
   channel.on('presence', { event: 'sync' }, () => syncPresence(current));
@@ -232,6 +251,7 @@ const newSession = (host: boolean, name: string): PartySession => ({
   channel: null, host, roomId: null, id: crypto.randomUUID(),
   name: (host && name === 'Guest' ? 'Host' : name.trim().slice(0, 24)) || (host ? 'Host' : 'Guest'),
   trackedRoom: null, closed: false, lastSeen: Date.now(), lastHeartbeat: Date.now(),
+  targetDraftRevision: 0,
 });
 
 const releaseReservation = (current: PartySession) => {
@@ -297,11 +317,23 @@ export const usePartyStore = create<PartyState>((set, get) => ({
   returnToLobby: () => {
     if (session?.host && get().match?.finished) update({ match: null, acknowledgements: {} });
   },
-  submit: async value => {
+  saveTargetDraft: (matchId, round, expression) => {
+    const { match, playerId, offset, connection } = get();
+    if (!session || connection !== 'connected' || !match || match.id !== matchId || match.round !== round || !playerId) return;
+    const draft = { matchId, round, expression, revision: ++session.targetDraftRevision, changedAt: Date.now() + offset };
+    if (session.host) handleTargetDraft(playerId, draft);
+    else void send('target_draft', draft);
+  },
+  submit: async (value, targetRound) => {
     const { match, playerId, offset, connection } = get();
     if (!session || connection !== 'connected' || !match || !playerId || !match.progress[playerId]) return;
     const requestId = crypto.randomUUID();
-    const question = match.mode === 'target' ? targetPhase(match, Date.now() + offset).round : match.progress[playerId].question;
+    let question = match.progress[playerId].question;
+    if (match.mode === 'target') {
+      const phase = targetPhase(match, Date.now() + offset);
+      if (phase.reveal || phase.round !== match.round || phase.round !== targetRound) return;
+      question = phase.round;
+    }
     const answer = { matchId: match.id, question, value, requestId };
     if (session.host) handleAnswer(playerId, answer, requestId);
     else await send('answer', answer);

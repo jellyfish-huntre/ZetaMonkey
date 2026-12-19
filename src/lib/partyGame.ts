@@ -3,7 +3,7 @@ import { createSeededRandom, DEFAULT_SETTINGS, generateQuestion, type GameSettin
 export const PARTY_MODES = {
   claim: { name: 'Number Claim', description: 'Solve equations to claim tiles on the shared board.' },
   tug: { name: 'Tug of War', description: 'Solve equations to pull the rope toward your team.' },
-  target: { name: 'Target Builder', description: 'Build an expression that hits the target. Using fewer numbers earns more points.' },
+  target: { name: 'Target Builder', description: 'Combine number tiles to hit the target. Using fewer tiles earns more points.' },
 } as const;
 
 export type PartyMode = keyof typeof PARTY_MODES;
@@ -47,10 +47,13 @@ export interface PartyMatch {
   rope: number;
   round: number;
   targetTimeSavedMs?: number;
+  targetScoredRound?: number;
+  targetDrafts?: Record<string, { revision: number; entry: TargetEntry | null }>;
   entries: Record<string, TargetEntry>;
 }
 
 const TARGET_REVEAL_MS = 5_000;
+const TARGET_DRAFT_GRACE_MS = 500;
 const DEFAULT_BOARD_WIDTH = 5;
 export const MAX_CLAIM_BOARD_SIZE = 8;
 export const PARTY_CAPACITY = 6;
@@ -232,13 +235,58 @@ export function scoreTargetExpression(expression: string, numbers: number[], tar
   return index === tokens.length && used > 0 && Math.abs(value - target) < 1e-9 ? 7 - used : null;
 }
 
+const targetSolveDeadline = (match: PartyMatch) => {
+  const solveMs = partyMatchSettings(match).target.solveSeconds * 1000;
+  return match.startsAt - (match.targetTimeSavedMs ?? 0) + match.round * (solveMs + TARGET_REVEAL_MS) + solveMs;
+};
+
+export interface TargetDraft {
+  matchId: string;
+  round: number;
+  revision: number;
+  changedAt: number;
+  expression: string | null;
+}
+
+export function applyTargetDraft(match: PartyMatch, id: string, draft: TargetDraft, receivedAt: number): PartyMatch {
+  if (match.mode !== 'target' || match.finished || draft.matchId !== match.id || draft.round !== match.round
+    || !match.progress[id] || match.entries[id] || match.targetScoredRound === match.round
+    || draft.revision <= (match.targetDrafts?.[id]?.revision ?? 0)) return match;
+  const deadline = targetSolveDeadline(match);
+  if (draft.changedAt >= deadline || receivedAt < match.startsAt || receivedAt >= deadline + TARGET_DRAFT_GRACE_MS) return match;
+  let entry: TargetEntry | null = null;
+  if (draft.expression !== null) {
+    const { numbers, target } = targetPuzzle(match.seed, match.round);
+    const points = scoreTargetExpression(draft.expression, numbers, target);
+    if (points === null) return match;
+    entry = { expression: draft.expression, points };
+  }
+  return { ...match, targetDrafts: { ...match.targetDrafts, [id]: { revision: draft.revision, entry } } };
+}
+
+function scoreTargetDrafts(match: PartyMatch): PartyMatch {
+  const entries = { ...match.entries };
+  const progress = { ...match.progress };
+  for (const { id } of match.players) {
+    const entry = match.targetDrafts?.[id]?.entry;
+    if (!entry || entries[id]) continue;
+    entries[id] = entry;
+    progress[id] = { ...progress[id], score: progress[id].score + entry.points, feedback: undefined };
+  }
+  return { ...match, entries, progress, targetDrafts: undefined, targetScoredRound: match.round };
+}
+
 export function advancePartyMatch(match: PartyMatch, now: number): PartyMatch {
   if (match.finished) return match;
+  if (match.mode === 'target' && match.targetScoredRound !== match.round
+    && !match.players.every(player => match.entries[player.id]) && now >= targetSolveDeadline(match) + TARGET_DRAFT_GRACE_MS) {
+    match = scoreTargetDrafts(match);
+  }
   if (now >= match.endsAt) return { ...match, finished: true };
   if (match.mode !== 'target') return match;
   const { round } = targetPhase(match, now);
   return round > match.round ? {
-    ...match, round, entries: {},
+    ...match, round, entries: {}, targetDrafts: undefined,
     progress: Object.fromEntries(Object.entries(match.progress).map(([id, progress]) => [id, { ...progress, feedback: undefined }])),
   } : match;
 }

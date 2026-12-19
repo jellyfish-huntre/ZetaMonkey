@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSeededRandom, DEFAULT_SETTINGS, generateQuestion } from './mathEngine';
 import {
-  advancePartyMatch, applyPartyAnswer, arithmeticPrompt, boardValues, canStartParty, canStartPartyMatch, claimPrompts,
+  advancePartyMatch, applyPartyAnswer, applyTargetDraft, arithmeticPrompt, boardValues, canStartParty, canStartPartyMatch, claimPrompts,
   claimBoardSize, createPartyMatch, DEFAULT_PARTY_SETTINGS, playerTeam, scoreTargetExpression, targetPhase, targetPuzzle, type PartyMatch,
 } from './partyGame';
 
@@ -141,6 +141,38 @@ describe('party modes', () => {
     expect(next.round).toBe(1);
     expect(next.entries).toEqual({});
     expect(targetPhase(next, solvedAt + 5_000)).toEqual({ round: 1, reveal: false, deadline: solvedAt + 30_000 });
+  });
+
+  it('scores an unsubmitted target solved before the buzzer, including an in-flight draft', () => {
+    const match = createPartyMatch('target', players, startsAt, 9);
+    const expression = '(3+10)*(3+10)';
+    const deadline = startsAt + 25_000;
+    const draft = { matchId: match.id, round: 0, revision: 1, changedAt: deadline - 1, expression };
+    const saved = applyTargetDraft(match, 'guest', draft, deadline + 100);
+    expect(saved.progress.guest.score).toBe(0);
+    expect(advancePartyMatch(saved, deadline + 499)).toBe(saved);
+    const scored = advancePartyMatch(saved, deadline + 500);
+    expect(scored.progress.guest.score).toBe(3);
+    expect(scored.entries.guest).toEqual({ expression, points: 3 });
+    expect(advancePartyMatch(scored, deadline + 1_000)).toBe(scored);
+    expect(applyTargetDraft(match, 'guest', { ...draft, changedAt: deadline }, deadline + 100)).toBe(match);
+    expect(applyTargetDraft(match, 'guest', draft, deadline + 500)).toBe(match);
+  });
+
+  it('honors undo, ignores a reordered draft and awards a submitted answer only once', () => {
+    const match = createPartyMatch('target', players, startsAt, 9);
+    const expression = '(3+10)*(3+10)';
+    const draft = { matchId: match.id, round: 0, revision: 1, changedAt: startsAt + 1, expression };
+    const hostDraft = applyTargetDraft(match, 'host', draft, startsAt + 1);
+    const submitted = answer(hostDraft, 'host', expression, 0, startsAt + 2);
+    const guestDraft = applyTargetDraft(submitted, 'guest', draft, startsAt + 2);
+    const cleared = applyTargetDraft(guestDraft, 'guest', { ...draft, revision: 2, expression: null }, startsAt + 3);
+    expect(applyTargetDraft(cleared, 'guest', draft, startsAt + 4)).toBe(cleared);
+    const scored = advancePartyMatch(cleared, startsAt + 30_000);
+    expect(scored.round).toBe(1);
+    expect(scored.progress.host.score).toBe(3);
+    expect(scored.progress.guest.score).toBe(0);
+    expect(applyTargetDraft(scored, 'guest', draft, startsAt + 30_001)).toBe(scored);
   });
 
   it('uses the same seeded question generator as Standard solo for Tug of War', () => {

@@ -6,10 +6,12 @@ import {
   type PartyMatch, type PartyMode,
 } from '../../lib/partyGame';
 import { type FruitId } from '../../lib/versus';
+import { displayTargetExpression } from '../../lib/targetTiles';
 import { usePartyStore } from '../../store/partyStore';
 import gameStyles from '../Game/Game.module.css';
 import MobileKeypad from '../Game/MobileKeypad';
 import PartySettingsPanel from './PartySettingsPanel';
+import TargetBuilder from './TargetBuilder';
 import styles from './PartyRoom.module.css';
 
 const modes = Object.keys(PARTY_MODES) as PartyMode[];
@@ -139,14 +141,12 @@ const roundResult = (match: PartyMatch) => {
 };
 
 export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () => void }) {
-  const { playerId, hostId, offset, acknowledgements, connection, error, submit, startMatch, returnToLobby, mode, players, settings } = usePartyStore();
+  const { playerId, hostId, offset, acknowledgements, connection, error, submit, saveTargetDraft, startMatch, returnToLobby, mode, players, settings } = usePartyStore();
   const [now, setNow] = useState(Date.now);
-  const [draft, setDraft] = useState({ round: match.round, value: '' });
+  const [answer, setAnswer] = useState('');
   const [submission, setSubmission] = useState<{ previous: string; expiry: number } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const target = match.mode === 'target';
-  const answer = !target || draft.round === match.round ? draft.value : '';
-  const setAnswer = (value: string) => setDraft({ round: match.round, value });
   const adjusted = now + offset;
   const targetTiming = targetPhase(match, adjusted);
   const progress = playerId ? match.progress[playerId] : undefined;
@@ -156,7 +156,9 @@ export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () 
   const countdown = Math.max(0, Math.ceil((match.startsAt - adjusted) / 1000));
   const timeLeft = Math.max(0, Math.ceil(((target ? targetTiming.deadline : match.endsAt) - adjusted) / 1000));
   const ready = !match.finished && countdown === 0 && adjusted < match.endsAt && connection === 'connected';
-  const locked = target && (targetTiming.reveal || targetTiming.round !== match.round || !!(playerId && match.entries[playerId]));
+  const targetSubmitted = !!(playerId && match.entries[playerId]);
+  const targetScoresReady = match.targetScoredRound === match.round || match.players.every(player => match.entries[player.id]);
+  const locked = target && (targetTiming.reveal || targetTiming.round !== match.round || targetSubmitted);
   const canAnswer = !!progress && ready && !locked;
   const questionKey = target ? match.round : progress?.question;
 
@@ -187,18 +189,22 @@ export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () 
     return () => { animation.cancel(); shake?.cancel(); };
   }, [acknowledgement, incorrectAnswer]);
 
+  const sendAnswer = (value: string) => {
+    if (!canAnswer || pending || !value.trim()) return;
+    setSubmission({ previous: acknowledgement ?? '', expiry: Date.now() + 3500 });
+    if (!target) setAnswer('');
+    void submit(value.trim(), target ? match.round : undefined);
+  };
+
   const submitAnswer = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!canAnswer || pending || !answer.trim()) return;
-    setSubmission({ previous: acknowledgement ?? '', expiry: Date.now() + 3500 });
-    setAnswer('');
-    void submit(answer.trim());
+    sendAnswer(answer);
   };
 
   const pressKeypadKey = (key: string) => {
     if (key === 'backspace') setAnswer(answer.slice(0, -1));
-    else if (key === '-' && !target) setAnswer(answer.startsWith('-') ? answer.slice(1) : `-${answer}`.slice(0, 6));
-    else setAnswer(`${answer}${key}`.slice(0, target ? 64 : 6));
+    else if (key === '-') setAnswer(answer.startsWith('-') ? answer.slice(1) : `-${answer}`.slice(0, 6));
+    else setAnswer(`${answer}${key}`.slice(0, 6));
   };
 
   const puzzle = targetPuzzle(match.seed, match.round);
@@ -269,32 +275,36 @@ export function PartyRound({ match, onLeave }: { match: PartyMatch; onLeave: () 
         <div className={styles.target}>
           <span>Round {match.round + 1} of {rules.target.rounds}</span>
           <strong>Target {puzzle.target}</strong>
-          <div className={styles.numbers}>{puzzle.numbers.map((number, index) => <span key={index}>{number}</span>)}</div>
-          {targetTiming.reveal ? (
+          {targetTiming.round !== match.round ? <p role="status">Loading the next puzzle…</p> : targetTiming.reveal && !targetScoresReady ? (
+            <p role="status">Scoring answers…</p>
+          ) : targetTiming.reveal ? (
             <ul className={styles.reveal}>
               {match.players.map(player => {
                 const entry = match.entries[player.id];
-                return <li key={player.id}>{player.id === playerId ? 'You' : player.name} <b>{entry?.expression ? `${entry.expression} · +${entry.points}` : '—'}</b></li>;
+                return <li key={player.id}>{player.id === playerId ? 'You' : player.name} <b>{entry?.expression ? `${displayTargetExpression(entry.expression)} · +${entry.points}` : '—'}</b></li>;
               })}
             </ul>
-          ) : locked && <p role="status">Answer locked. Waiting for the reveal.</p>}
+          ) : targetSubmitted ? <p role="status">Answer locked. Waiting for the reveal.</p> : progress && (
+            <TargetBuilder key={match.round} numbers={puzzle.numbers} target={puzzle.target}
+              pending={pending} disabled={!canAnswer} error={progress.feedback} onSubmit={sendAnswer}
+              onDraft={expression => saveTargetDraft(match.id, match.round, expression)} />
+          )}
         </div>
       )}
       {prompts.length > 0 && <div className={styles.prompts}>{prompts.map(prompt => <span key={prompt.text}>{prompt.text}</span>)}</div>}
-      {canAnswer && (
+      {canAnswer && !target && (
         <form className={styles.answer} onSubmit={submitAnswer}>
-          <input ref={input} aria-label={target ? 'Expression' : 'Answer'} placeholder={target ? 'e.g. (4 + 7) × 3' : 'Answer'}
+          <input ref={input} aria-label="Answer" placeholder="Answer"
             inputMode="none" autoComplete="off" spellCheck={false}
-            maxLength={target ? 64 : 6} value={answer} onChange={event => setAnswer(event.target.value)} />
+            maxLength={6} value={answer} onChange={event => setAnswer(event.target.value)} />
           <button className={gameStyles.btnPrimary} disabled={pending || !answer.trim()}>Submit</button>
         </form>
       )}
-      {canAnswer && <MobileKeypad onKey={pressKeypadKey} expression={target} inline />}
-      {canAnswer && target && <p className={styles.description}>Use each number tile once. + − × ÷ and parentheses are allowed.</p>}
-      {canAnswer && (
+      {canAnswer && !target && <MobileKeypad onKey={pressKeypadKey} inline />}
+      {canAnswer && !target && (
         <span className={styles.screenReaderOnly} role="status">
           {incorrectAnswer && (
-            <span key={acknowledgement}>{target ? progress.feedback : 'Incorrect answer.'}</span>
+            <span key={acknowledgement}>Incorrect answer.</span>
           )}
         </span>
       )}
